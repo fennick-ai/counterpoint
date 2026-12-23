@@ -21,7 +21,7 @@ const RULES = {
   start:   ['Open on a perfect consonance', 'Above the cantus you may begin on a unison, fifth or octave; below it, only on a unison or octave. The ear wants the piece to start firmly.'],
   end:     ['Close on the unison or octave', 'The last interval is the point of rest. Nothing but a unison or octave will do.'],
   penult:  ['Imperfect consonance before the close', 'The interval just before the final one must be an imperfect consonance (a 3rd or 6th), so the cadence has somewhere to go. Usually a major 6th above or a minor 3rd below.'],
-  cadstep: ['Approach the final by step', 'The last note should be reached by step, usually from the leading tone (a half step below, raised if needed) so the cadence pulls home.'],
+  cadstep: ['Approach the final by step', 'The last note should be reached by step, usually from the leading tone (a half step below, raised if needed) so the cadence pulls home. (A lower voice may instead leap up from the dominant.)'],
   cross:   ['Do not cross the voices', 'Your line stays on its own side of the cantus firmus, always.'],
   unison:  ['Unisons only at the ends', 'A unison in the middle of the piece makes the two voices merge. Reserve it for the first and last notes (on weak beats of the faster species it is tolerated).'],
   far:     ['Keep the voices together', 'More than a tenth between the voices thins the sound. Keep within a tenth where you can.'],
@@ -147,7 +147,8 @@ function check(o) {
     const att = evs.filter(e => e.att && e.d !== null);
     if (att.length >= 2 && att[att.length - 1].i === last) {
       const a = att[att.length - 2], b = att[att.length - 1];
-      if (Math.abs(b.d - a.d) !== 1) add('cadstep', 'error', [a.i, b.i], 'The final note is not approached by step.');
+      const cds = Math.abs(b.d - a.d);
+      if (cds !== 1 && !(!above && (cds === 3 || cds === 4))) add('cadstep', 'error', [a.i, b.i], 'The final note is not approached by step.');
     }
   }
 
@@ -164,13 +165,16 @@ function check(o) {
     else if (m.ds === 6) add('sixth', 'error', at, 'A seventh at ' + where(b) + ' is never allowed.');
     else if (m.ds === 5 && !(m.dir > 0 && m.ss === 8)) add('sixth', 'error', at, 'Sixth leap at ' + where(b) + ' must be a rising minor sixth.');
     if ((m.ds === 3 || m.ds === 4) && m.ss === 6) add('tritone', 'error', at, 'Tritone leap at ' + where(b) + '.');
+    else if ((m.ds === 3 && m.ss !== 5) || (m.ds === 4 && m.ss !== 7) || (m.ds === 2 && (m.ss < 3 || m.ss > 4)) || (m.ds === 7 && m.ss !== 12)) add('tritone', 'error', at, 'Diminished or augmented leap at ' + where(b) + '.');
     if (m.ds === 1 && m.ss === 3) add('tritone', 'error', at, 'Augmented second at ' + where(b) + '.');
     if (k + 2 < A.length) {
       const c = A[k + 2];
       if (c.d !== null) {
         const m2 = mel(b, c);
         if (m.ds >= 3 && m.ds <= 7) {
-          if (!(m2.ds === 1 && m2.dir === -m.dir)) add('recover', 'error', [a.i, b.i, c.i], 'After the leap into ' + where(b) + ' the line should step back the other way.');
+          const stepBack = m2.ds === 1 && m2.dir === -m.dir;
+          const arpeggio = (sp === 3 || sp === 5) && m2.ds === 2 && m2.dir === -m.dir;   // 4th/5th up then a 3rd down: outlines a triad
+          if (!stepBack && !arpeggio) add('recover', (m.ds === 3 && (sp === 3 || sp === 5)) ? 'warn' : 'error', [a.i, b.i, c.i], 'After the leap into ' + where(b) + ' the line should step back the other way.');
         } else if (m.ds === 2 && m2.ds >= 2 && m2.dir === m.dir && !(m2.ds === 2)) {
           add('leaps', 'warn', [a.i, b.i, c.i], 'Two leaps in the same direction at ' + where(b) + '.');
         }
@@ -199,12 +203,11 @@ function check(o) {
     }
   }
   // vertical
-  const isStrongDissOK = false;
   for (let i = 0; i <= last; i++) {
     const s = S[i]; if (!s) continue;
     const e = s.e;
     if (s.v < 0) { add('cross', 'error', [i], 'The voices cross at ' + where(e) + '.'); continue; }
-    if (s.v > 19) add('far', 'warn', [i], 'The voices are more than a twelfth apart at ' + where(e) + '.');
+    if (s.v > 16) add('far', 'warn', [i], 'The voices are more than a tenth apart at ' + where(e) + '.');
     if (s.v === 0 && i !== 0 && i !== last && (sp === 1 || s.strong)) add('unison', 'error', [i], 'A unison in the middle of the piece at ' + where(e) + '.');
     if (s.cons) continue;
     // dissonant
@@ -372,7 +375,6 @@ function genCF(modeKey, n, seed) {
     for (let d = lo; d <= hi; d++) {
       if (k === n - 2 && d !== pen) continue;
       if (k === n - 1 && d !== fin) continue;
-      if (k < n - 2 && d === pen && false) continue;
       cands.push(d);
     }
     const w = cands.map(d => [Math.abs(d - seq[k - 1]) > 1 ? R() * 2.2 + 0.6 : R() * 1.6, d]).sort((a, b) => a[0] - b[0]);
