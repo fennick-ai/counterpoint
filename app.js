@@ -47,6 +47,7 @@ $('#btnSound').style.opacity = Snd.on ? 1 : .35;
 const routes = { home: viewHome, path: viewPath, studio: viewStudio, proof: viewProof, rules: viewRules };
 function route() {
   const h = (location.hash || '#home').slice(1).split('/');
+  if (h[0] === 'shared') return openShared(h[1]);
   if (h[0] === 'level') { const lv = LEVELS.find(l => l.id === +h[1]); if (lv) return openLevel(lv); }
   (routes[h[0]] || viewHome)(h);
 }
@@ -118,7 +119,7 @@ class Exercise {
     r.innerHTML = `<div class="exhead"><h2>${cfg.title}</h2><span class="tags">${SPECIES[p.sp].name} · ${MODE_LONG[p.mode]} · counterpoint ${p.above ? 'above' : 'below'} the cantus</span><span class="rec" id="rec"></span></div>
     ${cfg.noLesson ? '' : `<details class="lesson" ${store.d.seen && store.d.seen[p.sp] ? '' : 'open'}><summary>How ${SPECIES[p.sp].name.toLowerCase()} works</summary>${SPECIES[p.sp].lesson}</details>`}
     <div class="exmain"><div><div class="scroller" id="scr"><canvas id="cv"></canvas></div>
-     <div class="toolbar" id="tb"></div></div>
+     <div id="pv" class="pv">&nbsp;</div><div class="toolbar" id="tb"></div></div>
      <aside class="counsel"><h3>Counsel</h3><div id="cn"></div></aside></div>`;
     if (!cfg.noLesson) { store.d.seen = store.d.seen || {}; store.d.seen[p.sp] = 1; store.save(); }
     this.staff = new Staff($('#cv', r), $('#scr', r));
@@ -134,7 +135,7 @@ class Exercise {
     tb.innerHTML = `<button id="bPlay" class="primary">Play both</button><button id="bMine">Mine only</button><button id="bCf">Cantus</button>
      <label>Tempo <input type="range" id="tempo" min="50" max="150" value="${this.bpm}"></label><span class="sep"></span>
      ${ro ? '' : `<label><input type="checkbox" id="cLive" checked> Live check</label><label><input type="checkbox" id="cAssist"> Show legal notes</label>
-     <button id="bHint">Hint</button><button id="bSol">Solution</button><button id="bClear">Clear</button>`}
+     <button id="bHint">Hint</button><button id="bSol">Solution</button><button id="bClear">Clear</button>`}<button id="bShare" title="Copy a link to this exercise and your notes">Share</button><button id="bMidi" title="Download as a MIDI file">MIDI</button>
      ${this.cfg.finish ? `<button id="bFinish" class="primary">${this.cfg.finishLabel || 'Finish'}</button>` : ''}`;
     $('#bPlay', tb).onclick = () => this.play('both'); $('#bMine', tb).onclick = () => this.play('cp'); $('#bCf', tb).onclick = () => this.play('cf');
     $('#tempo', tb).oninput = e => { this.bpm = +e.target.value; };
@@ -144,6 +145,7 @@ class Exercise {
       $('#bHint', tb).onclick = () => this.hint(); $('#bSol', tb).onclick = () => this.solution();
       $('#bClear', tb).onclick = () => { if (this.cp.some(x => x !== null) && confirm('Clear all your notes?')) { this.cp.fill(null); this.sel = 0; this.refresh(); } };
     }
+    $('#bShare', tb).onclick = () => this.share(); $('#bMidi', tb).onclick = () => this.midi();
     const fin = $('#bFinish', tb); if (fin) fin.onclick = () => this.cfg.finish(this);
   }
   bind() {
@@ -158,10 +160,10 @@ class Exercise {
     cv.addEventListener('pointermove', e => {
       const [x, y] = pos(e); const h = st.slotAt(x, y);
       if (this.drag) { if (this.cp[this.sel] !== h.d) this.setNote(this.sel, h.d); return; }
-      if (!this.readOnly) { this.hover = h; this.draw(); }
+      if (!this.readOnly) { const ch = !this.hover || this.hover.slot !== h.slot || this.hover.d !== h.d; this.hover = h; this.draw(); if (ch) this.preview(h); }
     });
     cv.addEventListener('pointerup', () => { this.drag = false; });
-    cv.addEventListener('pointerleave', () => { this.hover = null; this.draw(); });
+    cv.addEventListener('pointerleave', () => { this.hover = null; this.draw(); this.preview(null); });
     cv.addEventListener('contextmenu', e => { e.preventDefault(); if (this.readOnly) return; const [x, y] = pos(e); const h = st.slotAt(x, y); this.cp[h.slot] = null; this.sel = h.slot; this.refresh(); });
     this._key = e => {
       if (this.readOnly || /INPUT|SELECT|TEXTAREA/.test((e.target.tagName || ''))) return;
@@ -225,6 +227,43 @@ class Exercise {
       d.onmouseenter = () => { this.hi = new Set(is.at); this.draw(); }; d.onmouseleave = () => { this.hi = new Set(); this.draw(); };
       d.querySelector('.more').onclick = () => d.classList.toggle('open');
     });
+  }
+  preview(h) {
+    const pv = $('#pv', this.root); if (!pv) return;
+    if (!h || !this.live) { pv.innerHTML = '&nbsp;'; return; }
+    const cp = this.cp.slice(); cp[h.slot] = h.d;
+    const r = CP.check({ sp: this.p.sp, cf: this.p.cf, cp, above: this.p.above, mode: this.p.mode });
+    const slotEvs = new Set(r.evs.filter(e => e.slot === h.slot).map(e => e.i));
+    const mine = r.issues.filter(i => i.sev === 'error' && i.at.some(x => slotEvs.has(x)));
+    const sb = CP.slotBar(this.p.sp, this.p.cf.length)[h.slot];
+    const nm = CP.noteName(h.d);
+    if (mine.length) pv.innerHTML = `<span class="bad">${nm} here:</span> ${(CP.RULES[mine[0].id] || [mine[0].id])[0].toLowerCase()} — ${mine[0].msg}`;
+    else pv.innerHTML = `<span class="good">${nm} here:</span> breaks no rule${r.issues.some(i => i.sev === 'warn' && i.at.some(x => slotEvs.has(x))) ? ' (a small blemish)' : ''}.`;
+  }
+  share() {
+    const o = { s: this.p.sp, m: this.p.mode, a: this.p.above ? 1 : 0, c: this.p.cf, p: this.cp };
+    const b = btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const url = location.origin + location.pathname + '#shared/' + b;
+    (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => this.flash('Link copied.'), () => { prompt('Copy this link:', url); });
+  }
+  midi() {
+    const res = this.result(), PPQ = 480, vlq = n => { const b = [n & 127]; while ((n >>= 7)) b.unshift((n & 127) | 128); return b; };
+    const chunk = (id, data) => [...id].map(c => c.charCodeAt(0)).concat([(data.length >>> 24) & 255, (data.length >>> 16) & 255, (data.length >>> 8) & 255, data.length & 255], data);
+    const track = (list, ch) => { // list of [startTicks, endTicks, midi]
+      const ev = []; for (const [s, e, m] of list) { ev.push([s, 1, m]); ev.push([e, 0, m]); }
+      ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+      let t = 0; const out = [0, 0xC0 | ch, ch === 0 ? 73 : 19];
+      for (const [tt, on, m] of ev) { out.push(...vlq(tt - t), (on ? 0x90 : 0x80) | ch, m, on ? 80 : 0); t = tt; }
+      out.push(0, 0xFF, 0x2F, 0); return out;
+    };
+    const cf = res.cfe.map(e => [e.t * PPQ, (e.t + e.dur) * PPQ - 10, e.st]);
+    const cp = []; const evs = res.evs;
+    for (let i = 0; i < evs.length; i++) { const e = evs[i]; if (!e.att || e.d === null) continue; let dur = e.dur, j = i + 1; while (j < evs.length && !evs[j].att) { dur += evs[j].dur; j++; } cp.push([e.t * PPQ, (e.t + dur) * PPQ - 10, e.st]); }
+    const mpq = Math.round(60000000 / this.bpm);
+    const t0 = [0, 0xFF, 0x51, 3, (mpq >> 16) & 255, (mpq >> 8) & 255, mpq & 255, 0, 0xFF, 0x2F, 0];
+    const bytes = chunk('MThd', [0, 1, 0, 3, PPQ >> 8, PPQ & 255]).concat(chunk('MTrk', t0), chunk('MTrk', track(cf, 0)), chunk('MTrk', track(cp, 1)));
+    const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'audio/midi' }));
+    const a = el('a', { href: url, download: 'counterpoint.mid' }); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
   // --- audio ---
   schedule(which) {
@@ -312,6 +351,16 @@ function finishLevel(lv, ex) {
     $('#mStay', m).onclick = closeModal; $('#mPath', m).onclick = () => { location.hash = '#path'; };
     if (next) $('#mNext', m).onclick = () => { location.hash = '#level/' + next.id; };
   });
+}
+
+function openShared(b) {
+  setView('studio'); const v = $('#view');
+  let o; try { o = JSON.parse(atob(b.replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { v.innerHTML = '<p>That link is not a valid exercise.</p>'; return; }
+  if (!CP.MODES[o.m] || !Array.isArray(o.c) || o.c.length < 4 || o.c.length > 20 || !o.c.every(Number.isFinite) || ![1, 2, 3, 4].includes(o.s)) { v.innerHTML = '<p>That link is not a valid exercise.</p>'; return; }
+  const total = CP.slotCount(o.s, o.c.length);
+  const cp = (Array.isArray(o.p) ? o.p : []).slice(0, total).map(x => (Number.isFinite(x) ? x : null)); while (cp.length < total) cp.push(null);
+  const ex = new Exercise(v, { title: 'A shared exercise', problem: { sp: o.s, cf: o.c, above: !!o.a, mode: o.m }, cp, finish: null });
+  ex.refresh(); cleanup = () => ex.destroy();
 }
 
 // ---------- studio ----------
