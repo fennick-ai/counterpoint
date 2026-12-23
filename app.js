@@ -12,6 +12,8 @@ const SPECIES = {
   4: { name: 'Fourth species', sub: 'syncopation and suspensions', lesson:
     '<p>Your notes start on the weak half of the bar and are <b>tied</b> over the barline. You write one note per bar; the tie is drawn for you. When the cantus moves on, the held note may become a dissonance: a <b>suspension</b>. It must step down to a 3rd or 6th on the next weak half.</p><p>Prepare it (consonant when first sounded), suspend it, resolve it. Above the cantus: 7–6 and 4–3. Below: 2–3. If no suspension fits, tie a consonance and carry on.</p>' },
 };
+SPECIES[5] = { name: 'Fifth species', sub: 'florid counterpoint', lesson:
+    '<p>Everything at once. Above each bar of the cantus is a small <b>rhythm box</b>: click it to cycle through whole note, two halves, half and two quarters, two quarters and half, or four quarters. Then place the notes.</p><p>Treat each note by the rules of its species: strong beats consonant, quarter-note dissonances only as passing notes, neighbours or cambiatas, half-note dissonances only passing. Mix at least three kinds of bar, run in quarters toward the climax and calm down for the cadence. The last bar is a whole note.</p>' };
 const MODE_LONG = { dorian: 'D Dorian', phrygian: 'E Phrygian', mixolydian: 'G Mixolydian', aeolian: 'A Aeolian', ionian: 'C Ionian' };
 
 // ---------- storage ----------
@@ -61,7 +63,7 @@ function viewHome() {
   v.innerHTML = `<section class="hero"><h1>Counterpoint</h1><p class="tag">a game of two voices</p><canvas id="heroCv" width="900" height="150"></canvas></section>
   <p style="max-width:720px;margin:6px auto;text-align:center;font-size:18px">A melody is given. You write a second one to sing against it, the way students did from Fux's <i>Gradus ad Parnassum</i> for three hundred years. The rules are old and strict, and a checker watches every note you place. Where you get stuck, a solver can find the way through.</p>
   <div class="cards">
-   <a class="card" href="#path"><h3>The Path</h3><p>${LEVELS.length} exercises through four species, from note-against-note to suspensions. Earn up to three stars on each. <b>${total}/${LEVELS.length * 3}</b> stars</p></a>
+   <a class="card" href="#path"><h3>The Path</h3><p>${LEVELS.length} exercises through all five species, from note-against-note to florid counterpoint. Earn up to three stars on each. <b>${total}/${LEVELS.length * 3}</b> stars</p></a>
    <a class="card" href="#studio"><h3>Studio</h3><p>Any mode, any species, above or below, a fresh cantus firmus each time. Compose freely with the checker at your shoulder.</p></a>
    <a class="card" href="#proof"><h3>Proofreader</h3><p>A finished counterpoint with a few mistakes hidden in it. Find them before the checker does.</p></a>
    <a class="card" href="#rules"><h3>Rulebook</h3><p>Every rule the game enforces, in plain words, with the reason behind it.</p></a>
@@ -90,7 +92,7 @@ function heroDraw(cv) {
 // ---------- path ----------
 function viewPath() {
   setView('path'); const v = $('#view'); v.innerHTML = '<h2>The Path</h2>';
-  for (const sp of [1, 2, 3, 4]) {
+  for (const sp of [1, 2, 3, 4, 5]) {
     const sec = el('section', { class: 'sp-sec' }, `<h3>${SPECIES[sp].name} <span class="dim" style="font-size:16px">— ${SPECIES[sp].sub}</span></h3>`);
     const g = el('div', { class: 'lv-grid' });
     for (const l of LEVELS.filter(l => l.sp === sp)) {
@@ -107,13 +109,15 @@ function viewPath() {
 class Exercise {
   constructor(root, cfg) {
     window.__ex = this; this.cfg = cfg; this.p = cfg.problem; this.root = root;
-    this.total = CP.slotCount(this.p.sp, this.p.cf.length);
+    this.rh = this.p.sp === 5 ? (cfg.rh ? cfg.rh.slice() : new Array(this.p.cf.length - 1).fill(0)) : undefined;
+    if (this.rh) this.p.rh = this.rh;
     this.cp = cfg.cp ? cfg.cp.slice() : new Array(this.total).fill(null);
     this.sel = 0; this.live = true; this.assist = false; this.hover = null; this.hi = new Set();
     this.hints = 0; this.solShown = false; this.ghost = null; this.playPos = null; this.playIdx = null;
     this.bpm = 80; this.playing = null; this.readOnly = !!cfg.readOnly; this.marks = cfg.marks || null; this.legal = null; this.revealed = !!cfg.revealed;
     this.build();
   }
+  get total() { return CP.slotCount(this.p.sp, this.p.cf.length, this.rh); }
   build() {
     const r = this.root, cfg = this.cfg, p = this.p;
     r.innerHTML = `<div class="exhead"><h2>${cfg.title}</h2><span class="tags">${SPECIES[p.sp].name} · ${MODE_LONG[p.mode]} · counterpoint ${p.above ? 'above' : 'below'} the cantus</span><span class="rec" id="rec"></span></div>
@@ -153,6 +157,8 @@ class Exercise {
     const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     cv.addEventListener('pointerdown', e => {
       Snd.init(); const [x, y] = pos(e); const h = st.slotAt(x, y);
+      const chip = st.chipAt(x, y);
+      if (chip >= 0 && !this.readOnly) { this.cycleRhythm(chip, e.button === 2 ? -1 : 1); return; }
       if (this.readOnly) { if (this.cfg.onClick) this.cfg.onClick(h.slot, this); return; }
       if (e.button === 2) return;
       this.sel = h.slot; this.drag = true; cv.setPointerCapture(e.pointerId); this.setNote(h.slot, h.d);
@@ -164,14 +170,14 @@ class Exercise {
     });
     cv.addEventListener('pointerup', () => { this.drag = false; });
     cv.addEventListener('pointerleave', () => { this.hover = null; this.draw(); this.preview(null); });
-    cv.addEventListener('contextmenu', e => { e.preventDefault(); if (this.readOnly) return; const [x, y] = pos(e); const h = st.slotAt(x, y); this.cp[h.slot] = null; this.sel = h.slot; this.refresh(); });
+    cv.addEventListener('contextmenu', e => { e.preventDefault(); if (this.readOnly) return; const [x, y] = pos(e); if (st.chipAt(x, y) >= 0) { this.cycleRhythm(st.chipAt(x, y), -1); return; } const h = st.slotAt(x, y); this.cp[h.slot] = null; this.sel = h.slot; this.refresh(); });
     this._key = e => {
       if (this.readOnly || /INPUT|SELECT|TEXTAREA/.test((e.target.tagName || ''))) return;
       const tpl = st.tpl.filter(t => t.att);
       if (e.key === 'ArrowRight') { this.sel = Math.min(this.total - 1, this.sel + 1); this.refresh(); e.preventDefault(); }
       else if (e.key === 'ArrowLeft') { this.sel = Math.max(0, this.sel - 1); this.refresh(); e.preventDefault(); }
       else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        const dir = e.key === 'ArrowUp' ? 1 : -1; const sb = CP.slotBar(this.p.sp, this.p.cf.length)[this.sel];
+        const dir = e.key === 'ArrowUp' ? 1 : -1; const sb = CP.slotBar(this.p.sp, this.p.cf.length, this.rh)[this.sel];
         const cur = this.cp[this.sel]; const d = cur === null ? this.p.cf[sb.bar] + (this.p.above ? 4 : -4) : cur + dir;
         this.setNote(this.sel, d); e.preventDefault();
       } else if (e.key === 'Backspace' || e.key === 'Delete') { this.cp[this.sel] = null; this.refresh(); e.preventDefault(); }
@@ -181,8 +187,20 @@ class Exercise {
     window.addEventListener('keydown', this._key);
   }
   destroy() { window.removeEventListener('keydown', this._key); window.removeEventListener('resize', this._resize); this.stop(); }
+  cycleRhythm(b, dir) {
+    const n = this.p.cf.length, tpl = CP.eventTemplate(5, n, this.rh), per = [];
+    for (let i = 0; i < n; i++) per.push([]);
+    for (const e of tpl) per[e.bar].push(this.cp[e.slot] === undefined ? null : this.cp[e.slot]);
+    const np = (this.rh[b] + dir + CP.PATTERNS.length) % CP.PATTERNS.length;
+    const old = per[b], neu = new Array(CP.PATTERNS[np].length).fill(null);
+    for (let k = 0; k < Math.min(old.length, neu.length); k++) neu[k] = old[k];
+    per[b] = neu; this.rh[b] = np; this.p.rh = this.rh;
+    this.cp = [].concat(...per); this.staff.setRh(this.rh);
+    this.sel = Math.min(this.sel, this.total - 1); Snd.click(true);
+    this.afterEdit && this.afterEdit(); this.refresh();
+  }
   setNote(slot, d) {
-    const sb = CP.slotBar(this.p.sp, this.p.cf.length)[slot];
+    const sb = CP.slotBar(this.p.sp, this.p.cf.length, this.rh)[slot];
     d = Math.max(this.staff.dmin + 2, Math.min(this.staff.dmax - 1, d));
     if (this.cp[slot] !== d) {
       this.cp[slot] = d;
@@ -192,18 +210,19 @@ class Exercise {
     }
     this.refresh();
   }
-  result() { return CP.check({ sp: this.p.sp, cf: this.p.cf, cp: this.cp, above: this.p.above, mode: this.p.mode }); }
+  result() { return CP.check({ sp: this.p.sp, cf: this.p.cf, cp: this.cp, above: this.p.above, mode: this.p.mode, rh: this.rh }); }
+  oo() { return { sp: this.p.sp, cf: this.p.cf, above: this.p.above, mode: this.p.mode, rh: this.rh }; }
   refresh() {
     this.res = this.result();
     this.legal = null;
-    if (this.assist && !this.readOnly && this.sel >= 0) this.legal = CP.legalAt({ sp: this.p.sp, cf: this.p.cf, above: this.p.above, mode: this.p.mode, cp: this.cp }, this.sel);
+    if (this.assist && !this.readOnly && this.sel >= 0) this.legal = CP.legalAt({ ...this.oo(), cp: this.cp }, this.sel);
     this.draw(); this.counsel();
     const scr = $('#scr', this.root), x = this.staff.slotX(Math.max(0, Math.min(this.total - 1, this.sel)));
     if (x < scr.scrollLeft + 60 || x > scr.scrollLeft + scr.clientWidth - 60) scr.scrollTo({ left: x - scr.clientWidth / 2, behavior: 'smooth' });
   }
   draw() {
     const showIssues = this.readOnly ? this.revealed : this.live;
-    this.staff.draw({ res: this.res, sel: this.readOnly ? null : this.sel, hover: this.hover, hi: this.hi, legal: this.legal, ghost: this.ghost, play: this.playPos, playIdx: this.playIdx, readOnly: this.readOnly, marks: this.marks, showIssues });
+    this.staff.draw({ res: this.res, sel: this.readOnly ? null : this.sel, hover: this.hover, hi: this.hi, legal: this.legal, ghost: this.ghost, ghostRh: this.ghostRh, play: this.playPos, playIdx: this.playIdx, readOnly: this.readOnly, marks: this.marks, showIssues });
   }
   counsel() {
     const cn = $('#cn', this.root), res = this.res;
@@ -232,16 +251,15 @@ class Exercise {
     const pv = $('#pv', this.root); if (!pv) return;
     if (!h || !this.live) { pv.innerHTML = '&nbsp;'; return; }
     const cp = this.cp.slice(); cp[h.slot] = h.d;
-    const r = CP.check({ sp: this.p.sp, cf: this.p.cf, cp, above: this.p.above, mode: this.p.mode });
+    const r = CP.check({ ...this.oo(), cp });
     const slotEvs = new Set(r.evs.filter(e => e.slot === h.slot).map(e => e.i));
     const mine = r.issues.filter(i => i.sev === 'error' && i.at.some(x => slotEvs.has(x)));
-    const sb = CP.slotBar(this.p.sp, this.p.cf.length)[h.slot];
     const nm = CP.noteName(h.d);
     if (mine.length) pv.innerHTML = `<span class="bad">${nm} here:</span> ${(CP.RULES[mine[0].id] || [mine[0].id])[0].toLowerCase()} — ${mine[0].msg}`;
     else pv.innerHTML = `<span class="good">${nm} here:</span> breaks no rule${r.issues.some(i => i.sev === 'warn' && i.at.some(x => slotEvs.has(x))) ? ' (a small blemish)' : ''}.`;
   }
   share() {
-    const o = { s: this.p.sp, m: this.p.mode, a: this.p.above ? 1 : 0, c: this.p.cf, p: this.cp };
+    const o = { s: this.p.sp, m: this.p.mode, a: this.p.above ? 1 : 0, c: this.p.cf, p: this.cp, r: this.rh };
     const b = btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const url = location.origin + location.pathname + '#shared/' + b;
     (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => this.flash('Link copied.'), () => { prompt('Copy this link:', url); });
@@ -299,7 +317,7 @@ class Exercise {
   // --- help ---
   async hint() {
     if (this.busy) return; this.busy = true; this.flash('Thinking…');
-    const out = await ask({ op: 'solve', o: { sp: this.p.sp, cf: this.p.cf, above: this.p.above, mode: this.p.mode }, cp: this.cp, tries: 1 });
+    const out = await ask({ op: 'solve', o: this.oo(), cp: this.cp, tries: 1 });
     this.busy = false;
     if (!out || !out.sol) { this.flash('No way through from here. Try clearing some notes.'); return; }
     const k = out.kept;
@@ -311,9 +329,9 @@ class Exercise {
     if (this.ghost) { this.ghost = null; this.draw(); return; }
     if (!this.solShown && !confirm('Show a solution? This ends the chance of stars on this exercise.')) return;
     this.flash('Solving…');
-    const out = this.sol || (await ask({ op: 'solve', o: { sp: this.p.sp, cf: this.p.cf, above: this.p.above, mode: this.p.mode }, cp: [], tries: 5 }));
+    const out = this.sol || (await ask({ op: 'solve', o: this.oo(), cp: [], tries: 5, free: true }));
     if (!out) { this.flash('No solution found.'); return; }
-    this.sol = out; this.solShown = true; this.ghost = out.sol; this.draw(); this.flash('The solver’s answer is shown in green. Press Solution again to hide it.');
+    this.sol = out; this.solShown = true; this.ghost = out.sol; this.ghostRh = out.rh; this.draw(); this.flash('The solver’s answer is shown in green. Press Solution again to hide it.');
   }
   flash(msg) { const cn = $('#cn', this.root); const old = cn.querySelector('.flash'); if (old) old.remove(); const d = el('div', { class: 'issue ok flash' }, msg); cn.prepend(d); clearTimeout(this._ft); this._ft = setTimeout(() => d.remove(), 4500); }
 }
@@ -323,12 +341,14 @@ let current = null;
 function openLevel(lv) {
   setView('path'); const v = $('#view');
   const p = { sp: lv.sp, cf: lv.cf, above: lv.above, mode: lv.mode };
-  const draft = (store.d.draft || {})[lv.id];
+  let draft = (store.d.draft || {})[lv.id], drh;
+  if (draft && !Array.isArray(draft)) { drh = draft.rh; draft = draft.cp; }
+  const ok = draft && (lv.sp === 5 ? drh && drh.length === lv.cf.length - 1 && draft.length === CP.slotCount(5, lv.cf.length, drh) : draft.length === CP.slotCount(lv.sp, lv.cf.length));
   const ex = new Exercise(v, {
-    title: `${lv.id}. ${lv.title}`, problem: p, cp: draft && draft.length === CP.slotCount(lv.sp, lv.cf.length) ? draft : null,
+    title: `${lv.id}. ${lv.title}`, problem: p, cp: ok ? draft : null, rh: ok ? drh : null,
     finish: ex => finishLevel(lv, ex), finishLabel: 'Finish exercise',
   });
-  ex.afterEdit = () => { store.d.draft = store.d.draft || {}; store.d.draft[lv.id] = ex.cp.slice(); store.save(); };
+  ex.afterEdit = () => { store.d.draft = store.d.draft || {}; store.d.draft[lv.id] = lv.sp === 5 ? { cp: ex.cp.slice(), rh: ex.rh.slice() } : ex.cp.slice(); store.save(); };
   const r = store.d.lv[lv.id]; if (r) $('#rec', v).innerHTML = starsHtml(r.stars) + ` <small class="dim">best ${r.best}/100</small>`;
   current = ex; cleanup = () => { ex.destroy(); current = null; };
 }
@@ -356,10 +376,10 @@ function finishLevel(lv, ex) {
 function openShared(b) {
   setView('studio'); const v = $('#view');
   let o; try { o = JSON.parse(atob(b.replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { v.innerHTML = '<p>That link is not a valid exercise.</p>'; return; }
-  if (!CP.MODES[o.m] || !Array.isArray(o.c) || o.c.length < 4 || o.c.length > 20 || !o.c.every(Number.isFinite) || ![1, 2, 3, 4].includes(o.s)) { v.innerHTML = '<p>That link is not a valid exercise.</p>'; return; }
-  const total = CP.slotCount(o.s, o.c.length);
+  if (!CP.MODES[o.m] || !Array.isArray(o.c) || o.c.length < 4 || o.c.length > 20 || !o.c.every(Number.isFinite) || ![1, 2, 3, 4, 5].includes(o.s) || (o.s === 5 && !(Array.isArray(o.r) && o.r.length === o.c.length - 1 && o.r.every(x => x >= 0 && x < 5)))) { v.innerHTML = '<p>That link is not a valid exercise.</p>'; return; }
+  const total = CP.slotCount(o.s, o.c.length, o.r);
   const cp = (Array.isArray(o.p) ? o.p : []).slice(0, total).map(x => (Number.isFinite(x) ? x : null)); while (cp.length < total) cp.push(null);
-  const ex = new Exercise(v, { title: 'A shared exercise', problem: { sp: o.s, cf: o.c, above: !!o.a, mode: o.m }, cp, finish: null });
+  const ex = new Exercise(v, { title: 'A shared exercise', problem: { sp: o.s, cf: o.c, above: !!o.a, mode: o.m }, cp, rh: o.r, finish: null });
   ex.refresh(); cleanup = () => ex.destroy();
 }
 
@@ -368,7 +388,7 @@ let studioCfg = { sp: 1, mode: 'dorian', above: true, n: 9, seed: 1 };
 function viewStudio() {
   setView('studio'); const v = $('#view');
   v.innerHTML = `<h2>Studio</h2><div class="form">
-    <label>Species<select id="fSp">${[1, 2, 3, 4].map(s => `<option value="${s}">${SPECIES[s].name}</option>`).join('')}</select></label>
+    <label>Species<select id="fSp">${[1, 2, 3, 4, 5].map(s => `<option value="${s}">${SPECIES[s].name}</option>`).join('')}</select></label>
     <label>Mode<select id="fMode">${Object.keys(CP.MODES).map(m => `<option value="${m}">${MODE_LONG[m]}</option>`).join('')}</select></label>
     <label>Your voice<select id="fPos"><option value="1">above the cantus</option><option value="0">below the cantus</option></select></label>
     <label>Bars<input type="number" id="fN" min="6" max="13" value="${studioCfg.n}" style="width:70px"></label>
@@ -453,7 +473,7 @@ function viewRules() {
   const grp = {
     'Every species': ['start', 'end', 'penult', 'cadstep', 'cross', 'unison', 'far', 'par', 'direct', 'thirds'],
     'The melodic line': ['sequence', 'repeat', 'leapsize', 'sixth', 'tritone', 'recover', 'leaps', 'climax', 'range', 'steppy'],
-    'First species': ['diss1'], 'Second and third species': ['dissstrong', 'disspass', 'parbeat'], 'Fourth species': ['diss4weak', 'suspres', 'suspimp', 'nosusp'],
+    'First species': ['diss1'], 'Second and third species': ['dissstrong', 'disspass', 'parbeat'], 'Fourth species': ['diss4weak', 'suspres', 'suspimp', 'nosusp'], 'Fifth species': ['variety'],
   };
   let h = `<div class="rb"><h2>Rulebook</h2><p>These are the rules the checker enforces, in the order a student meets them. Each one is also explained next to the note it flags (press <i>why?</i>).</p>
    <h3>Consonant and dissonant</h3><p>Between two voices, the intervals measured from the cantus firmus are:</p>
@@ -461,7 +481,7 @@ function viewRules() {
    <tr><td class="cons">perfect</td><td class="cons">imperfect</td><td class="dis">dissonant</td><td class="cons">perfect</td><td class="cons">imperfect</td><td class="dis">dissonant</td><td class="cons">perfect</td></tr></table>
    <p>A 2nd and 7th are dissonances too, as are the tritone and the fourth. Ninths and tenths behave like 2nds and 3rds.</p>
    <h3>The modes</h3><p>Fux wrote for church modes: ${Object.values(CP.MODES).map(m => m.name).join(', ')}. There are no key signatures. The only accidental you will meet is the raised leading tone before the final cadence, which the game adds for you (in Dorian, Mixolydian and Aeolian).</p>
-   <h3>Four ways to write against a note</h3><p>In first species you write one note for each note of the cantus. In second, two; in third, four; in fourth, you syncopate, tying notes across the barline. In each, dissonance is treated differently, and that is the whole game.</p>`;
+   <h3>Four ways to write against a note</h3><p>In first species you write one note for each note of the cantus. In second, two; in third, four; in fourth, you syncopate, tying notes across the barline; in fifth, you mix them all. In each, dissonance is treated differently, and that is the whole game.</p>`;
   for (const [g, ids] of Object.entries(grp)) {
     h += `<h3>${g}</h3>`;
     for (const id of ids) h += `<div class="r"><b>${CP.RULES[id][0]}</b>${CP.RULES[id][1]}</div>`;

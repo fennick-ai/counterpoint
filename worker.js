@@ -34,6 +34,15 @@ onmessage = e => {
       // longest solvable prefix of m.cp
       const o = m.o; let prefix = [];
       for (const d of m.cp) { if (d === null || d === undefined) break; prefix.push(d); }
+      if (m.free && o.sp === 5) {
+        let best = null, bs = -1e9;
+        for (let t = 0; t < (m.tries || 4); t++) {
+          const r = C.solve5(o, { seed: 100 + t * 37, freeRhythm: true, maxNodes: 40000 });
+          if (!r) continue; const ck = C.check({ ...o, cp: r.cp, rh: r.rh }); const sc = ck.style - 100 * ck.errors;
+          if (sc > bs) { bs = sc; best = r; }
+        }
+        out = best ? { sol: best.cp, rh: best.rh, kept: 0, asked: 0 } : null;
+      } else
       for (let len = prefix.length; len >= 0; len--) {
         const pre = prefix.slice(0, len);
         const s = C.solveBest({ ...o, cp: pre }, m.tries || 2, 11 + len);

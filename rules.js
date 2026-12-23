@@ -44,26 +44,34 @@ const RULES = {
   climax:  ['One high point', 'A good line has a single highest note, not at the beginning and not repeated.'],
   range:   ['Keep a singable range', 'A line should stay within about a tenth.'],
   steppy:  ['Mostly stepwise', 'Mix leaps into a mostly stepwise line, as a voice would sing it.'],
+  variety: ['Vary the rhythm','Florid counterpoint is the mixing of the four species. Use whole, half and quarter note bars; build to a climax; end calmly.'],
   sequence:['Do not repeat a figure','Two bars in a row with the same melodic shape sound mechanical. Vary the line.'],
   nosusp:  ['Use your suspensions', 'Fourth species is about the tie and its resolution. Prefer a real suspension whenever one fits.'],
 };
 
 // ---------- slots / events ----------
-function slotCount(sp, n) {
+const PATTERNS = [[4], [2, 2], [2, 1, 1], [1, 1, 2], [1, 1, 1, 1]];
+function slotCount(sp, n, rh) {
+  if (sp === 5) return eventTemplate(5, n, rh).filter(e => e.att).length;
   if (sp === 1) return n;
   if (sp === 2) return 2 * (n - 1) + 1;
   if (sp === 3) return 4 * (n - 1) + 1;
   return n;
 }
 const slotCache = {};
-function eventTemplate(sp, n) {
-  const key = sp + ':' + n;
+function eventTemplate(sp, n, rh) {
+  const key = sp + ':' + n + (sp === 5 ? ':' + (rh || []).join('') : '');
   if (slotCache[key]) return slotCache[key];
   const ev = [];
   const E = (t, dur, slot, att) => ev.push({ t, dur, slot, att, bar: Math.floor(t / 4) });
   if (sp === 1) for (let i = 0; i < n; i++) E(4 * i, 4, i, true);
   else if (sp === 2) { let s = 0; for (let i = 0; i < n - 1; i++) { E(4 * i, 2, s++, true); E(4 * i + 2, 2, s++, true); } E(4 * (n - 1), 4, s++, true); }
   else if (sp === 3) { let s = 0; for (let i = 0; i < n - 1; i++) for (let q = 0; q < 4; q++) E(4 * i + q, 1, s++, true); E(4 * (n - 1), 4, s++, true); }
+  else if (sp === 5) {
+    let s = 0;
+    for (let i = 0; i < n - 1; i++) { const pat = PATTERNS[(rh && rh[i] !== undefined) ? rh[i] : 0]; let t = 4 * i; for (const dur of pat) { E(t, dur, s++, true); t += dur; } }
+    E(4 * (n - 1), 4, s++, true);
+  }
   else { // 4
     E(2, 2, 0, true);
     for (let i = 1; i <= n - 2; i++) { E(4 * i, 2, i - 1, false); E(4 * i + 2, 2, i, true); }
@@ -73,8 +81,8 @@ function eventTemplate(sp, n) {
   return ev;
 }
 
-function build(sp, cf, cp, above, modeKey) {
-  const n = cf.length, tpl = eventTemplate(sp, n), M = MODES[modeKey];
+function build(sp, cf, cp, above, modeKey, rh) {
+  const n = cf.length, tpl = eventTemplate(sp, n, rh), M = MODES[modeKey];
   const evs = tpl.map((t, i) => {
     const d = cp[t.slot];
     const has = d !== undefined && d !== null;
@@ -102,14 +110,14 @@ function intervalNumber(a, b) { return Math.abs(a - b) + 1; }
 
 // ---------- the checker ----------
 function check(o) {
-  const { sp, cf, cp, above, mode } = o;
-  const n = cf.length, total = slotCount(sp, n);
-  const { evs, cfe } = build(sp, cf, cp, above, mode);
+  const { sp, cf, cp, above, mode, rh } = o;
+  const n = cf.length, total = slotCount(sp, n, rh);
+  const { evs, cfe } = build(sp, cf, cp, above, mode, rh);
   const issues = [];
   const bar = e => e.bar + 1;
   const where = e => sp === 1 ? 'bar ' + bar(e) : 'bar ' + bar(e) + ', beat ' + ((e.t % 4) + 1);
   const add = (id, sev, at, msg) => issues.push({ id, sev, at, msg });
-  let complete = true;
+  let complete = sp !== 5 || (rh && rh.length >= n - 1);
   for (let s = 0; s < total; s++) if (cp[s] === undefined || cp[s] === null) { complete = false; break; }
 
   // samples
@@ -179,7 +187,7 @@ function check(o) {
     if (mx - mn > 16) add('range', 'warn', [A.find(e => e.st === mx).i], 'The line spans more than a tenth.');
     let steps = 0, tot = 0;
     for (let k = 0; k + 1 < A.length; k++) { tot++; if (Math.abs(A[k + 1].d - A[k].d) === 1) steps++; }
-    if (steps / tot < (sp === 3 ? 0.6 : 0.5)) add('steppy', 'warn', [], 'Only ' + Math.round(100 * steps / tot) + '% of the moves are steps.');
+    if (steps / tot < (sp === 3 ? 0.6 : sp === 5 ? 0.55 : 0.5)) add('steppy', 'warn', [], 'Only ' + Math.round(100 * steps / tot) + '% of the moves are steps.');
   }
 
   if (sp === 2 || sp === 3) {
@@ -203,17 +211,14 @@ function check(o) {
     const prev = evs[i - 1], next = evs[i + 1], next2 = evs[i + 2];
     if (sp === 1) { add('diss1', 'error', [i], 'Dissonance (' + s.num + ') at ' + where(e) + '.'); continue; }
     if (i === last) { continue; } // flagged by 'end'
-    if (sp === 2) {
-      if (s.strong) { add('dissstrong', 'error', [i], 'Dissonant ' + s.num + ' on the downbeat of ' + where(e) + '.'); continue; }
-      if (!prev || !next || prev.d === null || next.d === null) continue;
-      const u = e.d - prev.d, w = next.d - e.d;
-      if (!(Math.abs(u) === 1 && Math.abs(w) === 1 && Math.sign(u) === Math.sign(w))) add('disspass', 'error', [prev.i, i, next.i], 'The dissonance at ' + where(e) + ' is not a passing note.');
-    } else if (sp === 3) {
+    if (sp === 2 || sp === 3 || sp === 5) {
       const q = e.t % 4;
-      if (q === 0 || q === 2) { add('dissstrong', 'error', [i], 'Dissonant ' + s.num + ' on beat ' + (q + 1) + ' of bar ' + bar(e) + '.'); continue; }
+      const treat = sp === 2 ? (s.strong ? 'strong' : 'half') : sp === 3 ? ((q === 0 || q === 2) ? 'strong' : 'quarter') : (q === 0 ? 'strong' : q === 2 ? (e.dur >= 2 ? 'half' : 'strong') : 'quarter');
+      if (treat === 'strong') { add('dissstrong', 'error', [i], 'Dissonant ' + s.num + ' on ' + (sp === 2 ? 'the downbeat of bar ' + bar(e) : 'beat ' + (q + 1) + ' of bar ' + bar(e)) + '.'); continue; }
       if (!prev || !next || prev.d === null || next.d === null) continue;
       const u = e.d - prev.d, w = next.d - e.d;
       const passing = Math.abs(u) === 1 && Math.abs(w) === 1 && Math.sign(u) === Math.sign(w);
+      if (treat === 'half') { if (!passing) add('disspass', 'error', [prev.i, i, next.i], 'The dissonance at ' + where(e) + ' is not a passing note.'); continue; }
       const neighbour = Math.abs(u) === 1 && w === -u;
       let camb = false;
       if (q === 1 && u === -1 && w === -2) {
@@ -271,6 +276,11 @@ function check(o) {
       c0 = c;
       if (run === 4) add('thirds', sp === 1 ? 'error' : 'warn', [seq[k].e.i], 'Four ' + (c === 'T' ? 'thirds' : 'sixths') + ' in a row ending at bar ' + bar(seq[k].e) + '.');
     }
+  }
+  if (sp === 5 && complete) {
+    const kinds = new Set(rh.slice(0, n - 1));
+    if (kinds.size < 3) add('variety', 'warn', [], 'Only ' + kinds.size + ' kind' + (kinds.size === 1 ? '' : 's') + ' of bar rhythm; florid counterpoint mixes at least three.');
+    if (!rh.slice(0, n - 1).includes(4)) add('variety', 'warn', [], 'No bar of running quarter notes.');
   }
   // suspension usage (sp4 style)
   let susp = 0;
@@ -389,13 +399,13 @@ function placeCF(cf, above) {
 }
 
 // ---------- the solver ----------
-function slotBar(sp, n) { const t = eventTemplate(sp, n); const m = []; for (const e of t) if (e.att) m[e.slot] = e; return m; }
+function slotBar(sp, n, rh) { const t = eventTemplate(sp, n, rh); const m = []; for (const e of t) if (e.att) m[e.slot] = e; return m; }
 
 function candidateRange(cfD, above) { return above ? [cfD, cfD + 9] : [cfD - 9, cfD]; }
 
 function legalAt(o, slot) {
   // pitches legal at slot given the filled cp (no errors in whole check)
-  const sb = slotBar(o.sp, o.cf.length)[slot];
+  const sb = slotBar(o.sp, o.cf.length, o.rh)[slot];
   const [lo, hi] = candidateRange(o.cf[sb.bar], o.above);
   const out = [];
   const cp = o.cp.slice();
@@ -407,7 +417,48 @@ function legalAt(o, slot) {
   return out;
 }
 
+function solve5(o, opts = {}) {
+  const { cf, above, mode } = o, sp = 5, n = cf.length;
+  const R = rng(opts.seed || 1), maxNodes = opts.maxNodes || 40000;
+  const fixed = !opts.freeRhythm && o.rh && o.rh.length >= n - 1;
+  const rh = [], cp = (o.cp || []).slice();
+  let nodes = 0, prefixLeft = cp.length;
+  function noteDfs(b, pat, k, slot, done) {
+    if (++nodes > maxNodes) return false;
+    if (k === pat.length) return done();
+    const [lo, hi] = candidateRange(cf[b], above);
+    const c = [];
+    for (let d = lo; d <= hi; d++) {
+      const prev = slot ? cp[slot - 1] : null;
+      c.push([(prev === null ? 0 : Math.abs(d - prev) > 1 ? 1.2 : 0) + R() * 1.4 + Math.abs(d - (above ? cf[b] + 5 : cf[b] - 5)) * 0.05, d]);
+    }
+    c.sort((a, b2) => a[0] - b2[0]);
+    const pre = slot < prefixLeft;
+    for (const [, d] of (pre ? [[0, cp[slot]]] : c)) {
+      cp[slot] = d;
+      if (check({ sp, cf, above, mode, cp, rh }).errors === 0 && noteDfs(b, pat, k + 1, slot + 1, done)) return true;
+    }
+    if (!pre) cp.length = slot;
+    return false;
+  }
+  function bar(b, slot) {
+    if (b === n - 1) {
+      return noteDfs(b, [4], 0, slot, () => { const r = check({ sp, cf, above, mode, cp, rh }); return r.errors === 0; });
+    }
+    let order = fixed ? [o.rh[b]] : [0, 1, 2, 3, 4].map(p => [R() * (p === 0 ? 1.2 : 1) , p]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+    for (const p of order) {
+      rh[b] = p; rh.length = b + 1;
+      if (noteDfs(b, PATTERNS[p], 0, slot, () => bar(b + 1, slot + PATTERNS[p].length))) return true;
+    }
+    rh.length = b;
+    return false;
+  }
+  if (bar(0, 0)) return { cp: cp.slice(), rh: rh.slice() };
+  return null;
+}
+
 function solve(o, opts = {}) {
+  if (o.sp === 5) { const r = solve5(o, opts); return r ? r.cp : null; }
   const { sp, cf, above, mode } = o;
   const n = cf.length, total = slotCount(sp, n), sb = slotBar(sp, n);
   const R = rng(opts.seed || 1);
@@ -450,6 +501,6 @@ function solveBest(o, tries, seed0) {
   return best;
 }
 
-const api = { WH, MODES, RULES, NAMES, mod, semiNat, noteName, slotCount, eventTemplate, build, check, rng, genCF, cfProblems, FUX_D, placeCF, solve, solveBest, legalAt, slotBar, CONS, IMPERF, intervalNumber };
+const api = { PATTERNS, solve5, WH, MODES, RULES, NAMES, mod, semiNat, noteName, slotCount, eventTemplate, build, check, rng, genCF, cfProblems, FUX_D, placeCF, solve, solveBest, legalAt, slotBar, CONS, IMPERF, intervalNumber };
 if (typeof module !== 'undefined') module.exports = api; else root.CP = api;
 })(typeof self !== 'undefined' ? self : this);

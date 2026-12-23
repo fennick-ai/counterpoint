@@ -7,10 +7,10 @@ class Staff {
     this.p = null;
   }
   setProblem(p) {
-    this.p = p; const n = p.cf.length;
+    this.p = p; const n = p.cf.length; this.top = p.sp === 5 ? 50 : 30;
     const mn = Math.min(...p.cf), mx = Math.max(...p.cf);
     this.dmax = Math.max(13, p.above ? mx + 12 : mx + 3); this.dmin = Math.min(-13, p.above ? mn - 3 : mn - 12);
-    const minBw = { 1: 70, 2: 92, 3: 132, 4: 92 }[p.sp];
+    const minBw = { 1: 70, 2: 92, 3: 132, 4: 92, 5: 132 }[p.sp];
     const avail = (this.scroller ? this.scroller.clientWidth : 900) - this.left - this.right;
     this.bw = Math.max(minBw, Math.floor(avail / n));
     this.W = this.left + n * this.bw + this.right;
@@ -18,7 +18,13 @@ class Staff {
     const dpr = window.devicePixelRatio || 1; this.dpr = dpr;
     this.cv.width = Math.round(this.W * dpr); this.cv.height = Math.round(this.H * dpr);
     this.cv.style.width = this.W + 'px'; this.cv.style.height = this.H + 'px';
-    this.tpl = CP.eventTemplate(p.sp, n);
+    this.tpl = CP.eventTemplate(p.sp, n, p.rh);
+  }
+  setRh(rh) { this.p.rh = rh; this.tpl = CP.eventTemplate(this.p.sp, this.p.cf.length, rh); }
+  chipAt(px, py) {
+    if (this.p.sp !== 5 || py > this.top - 4) return -1;
+    const b = Math.floor((px - this.left) / this.bw);
+    return b >= 0 && b < this.p.cf.length - 1 ? b : -1;
   }
   y(d) { return this.top + (this.dmax - d) * this.hs; }
   xOf(t, dur) { const bar = Math.floor(t / 4); return this.left + this.bw * (bar + ((t % 4) + dur / 2) / 4); }
@@ -59,6 +65,20 @@ class Staff {
     this.clefs(c);
     // mode label
 
+    if (p.sp === 5) {
+      for (let b = 0; b < n - 1; b++) {
+        const pat = CP.PATTERNS[(p.rh || [])[b] || 0], cx = this.left + b * this.bw + this.bw / 2, w = Math.min(this.bw - 16, 64), x0 = cx - w / 2, y0 = this.top - 40;
+        c.fillStyle = 'rgba(184,134,43,.12)'; c.strokeStyle = 'rgba(184,134,43,.6)'; c.lineWidth = 1; c.beginPath(); c.roundRect ? c.roundRect(x0, y0, w, 22, 5) : c.rect(x0, y0, w, 22); c.fill(); c.stroke();
+        let t = 0; c.strokeStyle = INK; c.fillStyle = INK; c.lineWidth = 1.3;
+        for (const dur of pat) {
+          const x = x0 + 8 + (w - 16) * ((t + dur / 2) / 4);
+          c.beginPath(); c.ellipse(x, y0 + 14, dur === 4 ? 5 : 3.6, dur === 4 ? 3.6 : 2.8, -0.35, 0, 7); if (dur >= 2) c.stroke(); else c.fill();
+          if (dur < 4) { c.beginPath(); c.moveTo(x + (dur === 4 ? 5 : 3.4), y0 + 13); c.lineTo(x + (dur === 4 ? 5 : 3.4), y0 + 3); c.stroke(); }
+          t += dur;
+        }
+      }
+      c.fillStyle = 'rgba(43,33,24,.45)'; c.font = 'italic 11px Georgia, serif'; c.textAlign = 'right'; c.fillText('rhythm', this.left - 18, this.top - 24);
+    }
     const res = st.res, evs = res.evs, S = res.S;
     // severity per event
     const sev = new Map();
@@ -76,7 +96,7 @@ class Staff {
     }
     // solution ghost
     if (st.ghost) {
-      const g = CP.build(p.sp, p.cf, st.ghost, p.above, p.mode).evs;
+      const g = CP.build(p.sp, p.cf, st.ghost, p.above, p.mode, st.ghostRh || p.rh).evs;
       for (const e of g) if (e.att && e.d !== null) this.head(c, this.xOf(e.t, e.dur), e.d, e.dur, 'rgba(60,110,71,.55)', e.ficta, false, 1, true);
     }
     // counterpoint notes
