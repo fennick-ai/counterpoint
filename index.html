@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Counterpoint — a game of two voices</title>
+<meta name="description" content="Write a second melody against a given one, the way Fux taught it in 1725. A rule checker and a solver sit beside you on the staff.">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header id="top">
+  <a class="brand" href="#home"><span class="mk">♫</span> Counterpoint</a>
+  <nav id="nav">
+    <a href="#path" data-v="path">The Path</a>
+    <a href="#studio" data-v="studio">Studio</a>
+    <a href="#proof" data-v="proof">Proofreader</a>
+    <a href="#rules" data-v="rules">Rulebook</a>
+  </nav>
+  <button id="btnSound" title="Sound on/off" aria-label="Sound">♪</button>
+</header>
+<main id="view"></main>
+<div id="modal" hidden></div>
+<script src="rules.js"></script>
+<script src="levels.js"></script>
+<script src="audio.js"></script>
+<script src="staff.js"></script>
+<script src="app.js"></script>
+</body></html>
