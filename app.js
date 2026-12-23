@@ -159,6 +159,7 @@ class Exercise {
       Snd.init(); const [x, y] = pos(e); const h = st.slotAt(x, y);
       const chip = st.chipAt(x, y);
       if (chip >= 0 && !this.readOnly) { this.cycleRhythm(chip, e.button === 2 ? -1 : 1); return; }
+      if (e.pointerType === 'touch') { this.tstart = [e.clientX, e.clientY, h.slot, h.d]; return; }
       if (this.readOnly) { if (this.cfg.onClick) this.cfg.onClick(h.slot, this); return; }
       if (e.button === 2) return;
       this.sel = h.slot; this.drag = true; cv.setPointerCapture(e.pointerId); this.setNote(h.slot, h.d);
@@ -168,7 +169,11 @@ class Exercise {
       if (this.drag) { if (this.cp[this.sel] !== h.d) this.setNote(this.sel, h.d); return; }
       if (!this.readOnly) { const ch = !this.hover || this.hover.slot !== h.slot || this.hover.d !== h.d; this.hover = h; this.draw(); if (ch) this.preview(h); }
     });
-    cv.addEventListener('pointerup', () => { this.drag = false; });
+    cv.addEventListener('pointerup', e => {
+      this.drag = false;
+      if (this.tstart) { const [x0, y0, slot, d] = this.tstart; this.tstart = null; if (Math.hypot(e.clientX - x0, e.clientY - y0) < 9) { if (this.readOnly) { if (this.cfg.onClick) this.cfg.onClick(slot, this); } else { this.sel = slot; this.setNote(slot, d); } } }
+    });
+    cv.addEventListener('pointercancel', () => { this.tstart = null; this.drag = false; });
     cv.addEventListener('pointerleave', () => { this.hover = null; this.draw(); this.preview(null); });
     cv.addEventListener('contextmenu', e => { e.preventDefault(); if (this.readOnly) return; const [x, y] = pos(e); if (st.chipAt(x, y) >= 0) { this.cycleRhythm(st.chipAt(x, y), -1); return; } const h = st.slotAt(x, y); this.cp[h.slot] = null; this.sel = h.slot; this.refresh(); });
     this._key = e => {

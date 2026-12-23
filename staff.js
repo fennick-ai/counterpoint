@@ -193,27 +193,26 @@ class Staff {
     c.moveTo(x1 + this.hs, y); c.quadraticCurveTo((x1 + x2) / 2, y + (up ? this.hs * 2.2 : -this.hs * 2.2), x2 - this.hs, y); c.stroke();
   }
   clefs(c) {
-    const hs = this.hs, x = this.left - 44;
-    c.strokeStyle = '#2b2118'; c.fillStyle = '#2b2118'; c.lineWidth = 2.2;
-    // treble: stem from below the staff up through the G line, with the upper bowl and the lower loop
-    const yG = this.y(4), yTop = this.y(12), yBot = this.y(-1);
-    c.beginPath();
-    c.moveTo(x + 12, yBot - 2);
-    c.bezierCurveTo(x + 22, yBot - 2, x + 22, yBot - 26, x + 11, this.y(2) - 2);  // up the right
-    c.bezierCurveTo(x - 4, this.y(6), x + 2, this.y(10), x + 13, yTop + 4);       // bowl around G? (up left)
-    c.bezierCurveTo(x + 20, yTop - 6, x + 15, yTop - 10, x + 12, yTop - 4);
-    c.bezierCurveTo(x + 9, this.y(10), x + 9, this.y(6), x + 11, this.y(2));
-    c.stroke();
-    c.beginPath(); c.moveTo(x + 11, this.y(2)); c.lineTo(x + 11, yBot + 6); c.bezierCurveTo(x + 11, yBot + 18, x + 1, yBot + 16, x + 3, yBot + 10); c.stroke();
-    c.beginPath(); c.arc(x + 10, yBot + 12, 2.5, 0, 7); c.fill();
-    // inner loop around the G line
-    c.beginPath(); c.ellipse(x + 10.5, yG + 1, 7, 8, 0, 0, 7); c.stroke();
-    // bass clef
-    const yF = this.y(-4), bx = x + 2;
-    c.beginPath(); c.arc(bx + 3, yF, 3.6, 0, 7); c.fill();
-    c.lineWidth = 2.4; c.beginPath(); c.moveTo(bx - 1, yF - 1); c.bezierCurveTo(bx - 1, yF - 14, bx + 22, yF - 10, bx + 18, yF + 6);
-    c.bezierCurveTo(bx + 16, yF + 16, bx + 6, yF + 24, bx - 3, yF + 30); c.stroke();
-    c.beginPath(); c.arc(bx + 26, this.y(-3) + 1, 2, 0, 7); c.fill();
-    c.beginPath(); c.arc(bx + 26, this.y(-5) - 1, 2, 0, 7); c.fill();
+    const sp = this.hs * 2, x0 = this.left - 44;
+    c.strokeStyle = '#2b2118'; c.fillStyle = '#2b2118'; c.lineWidth = 2.1;
+    // treble clef (units: one staff space; v=0 is the E4 line)
+    {
+      const X = u => x0 + 14 + u * sp, Y = v => this.y(2) - v * sp;
+      const bez = (...p) => c.bezierCurveTo(X(p[0]), Y(p[1]), X(p[2]), Y(p[3]), X(p[4]), Y(p[5]));
+      c.beginPath(); c.moveTo(X(0), Y(-1.4)); c.lineTo(X(0), Y(4.5)); c.stroke();
+      c.beginPath(); c.moveTo(X(0), Y(4.5));
+      bez(0.5, 5.0, 1.15, 4.3, 0.95, 3.5); bez(0.75, 2.7, -0.1, 2.3, -0.6, 1.7); bez(-1.15, 1.1, -1.0, 0.1, -0.2, -0.05);
+      bez(0.55, -0.25, 1.15, 0.35, 1.0, 1.05); bez(0.85, 1.7, 0.15, 1.9, -0.2, 1.5); bez(-0.5, 1.1, -0.1, 0.55, 0.3, 0.85); c.stroke();
+      c.beginPath(); c.moveTo(X(0), Y(-1.4)); c.bezierCurveTo(X(0), Y(-2.0), X(-0.8), Y(-2.0), X(-0.6), Y(-1.45)); c.stroke();
+      c.beginPath(); c.arc(X(-0.6), Y(-1.4), 2.6, 0, 7); c.fill();
+    }
+    // bass clef (v=0 is the G2 line; F3 is the fourth line)
+    {
+      const X = u => x0 + 4 + u * sp, Y = v => this.y(-10) - v * sp;
+      c.beginPath(); c.arc(X(0), Y(3), sp * 0.36, 0, 7); c.fill();
+      c.beginPath(); c.moveTo(X(-0.05), Y(3.05)); c.bezierCurveTo(X(0.1), Y(4.1), X(1.6), Y(4.1), X(1.7), Y(2.9));
+      c.bezierCurveTo(X(1.75), Y(1.8), X(1.0), Y(0.9), X(-0.1), Y(0.1)); c.stroke();
+      c.beginPath(); c.arc(X(2.45), Y(3.5), 2.1, 0, 7); c.fill(); c.beginPath(); c.arc(X(2.45), Y(2.5), 2.1, 0, 7); c.fill();
+    }
   }
 }
